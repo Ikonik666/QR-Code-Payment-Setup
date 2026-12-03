@@ -25,10 +25,10 @@
   - `netlify/functions/submit-order.mjs` receives both `paypal_initiated` (instant alert before user leaves for PayPal) and `order_submitted` (multipart screenshot + order ref + TxID/note), forwarding directly via Telegram Bot API (`sendPhoto` -> `sendDocument` -> `sendMessage` fallback) to `TELEGRAM_ADMIN_IDS` (`8353424261,8562518369`).
   - Bypassed public repo secret leak risk: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_IDS` live only in Netlify environment variables; `netlify.toml` publishes only `dist/`.
   - CSP `_headers` updated (`img-src 'self' data: blob:`) so `<canvas>` screenshot compression works cleanly under strict CSP.
-- **Test Status (Verified 2026-12-03 after Layout Revert & Netlify Mail Restoration):**
-  - `node --check` passed on `script.js`, `success-script.js`, and `netlify/functions/submit-order.mjs`.
-  - Unit tests (`test_submit_order.mjs`): ALL PASSED (PayPal pre-payment alert, multipart `sendPhoto`, honeypot quiet drop).
-  - Playwright E2E (`test_e2e_checkout.js`, Desktop `1280x800` + Mobile `390x844`): ALL PASSED (`PASS ALL DESKTOP E2E CHECKS`, `PASS ALL MOBILE E2E CHECKS` — verified original layout restored, PayPal click & silent alert, mobile reload auto-restore, 502 error button unlock + Telegram fallback, Sunday `₹834` PayPal USD parity, `10,887 KB -> 1,510 KB` screenshot compression, 2.2s Netlify Form `POST /` + `/api/submit-order` parallel completion, `/success` rendering).
+- **Active Deploy Blocker (2026-12-03):**
+  - Commit `f59a9da` is tested locally (`PASS ALL DESKTOP E2E CHECKS`, `PASS ALL MOBILE E2E CHECKS`) and pushed to `origin/main` (`https://github.com/Ikonik666/QR-Code-Payment-Setup`).
+  - Netlify deploy `6b1176dcf0adc07f80856b38` failed with: `Skipped due to account credit usage exceeded` (Free `nf_team_dev` plan). Production `https://desiteasestore.netlify.app/` remains on prior deploy `6b11674b9ea0f6efbc1f11b0` until credits reset or the Netlify team plan is upgraded.
+  - Note: Once the user resolves the Netlify Free credit exhaustion (or switches hosting to Cloudflare Pages / Vercel), trigger deploy or retry deploy in Netlify UI (`Trigger deploy`) to publish `f59a9da`.
 - **Architectural & Platform Notes (2026-12-03):**
   - Commit `192dc5c` was reverted visually per user direction ("dont change the payment page layout, keep it as it was before.. and i want mail notifications as i was getting before from netlify..").
   - Root cause why `192dc5c` could drop Netlify emails: `nfTimer` aborted `fetch('/', ...)` after 1500ms while real Netlify Forms multipart POST takes ~2.3s–3.6s. Now both `fetch('/')` (25s timeout) and `fetch('/api/submit-order')` (25s timeout) run in parallel via `Promise.all([nfPromise, apiPromise])`.
