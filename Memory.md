@@ -25,10 +25,13 @@
   - `netlify/functions/submit-order.mjs` receives both `paypal_initiated` (instant alert before user leaves for PayPal) and `order_submitted` (multipart screenshot + order ref + TxID/note), forwarding directly via Telegram Bot API (`sendPhoto` -> `sendDocument` -> `sendMessage` fallback) to `TELEGRAM_ADMIN_IDS` (`8353424261,8562518369`).
   - Bypassed public repo secret leak risk: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_IDS` live only in Netlify environment variables; `netlify.toml` publishes only `dist/`.
   - CSP `_headers` updated (`img-src 'self' data: blob:`) so `<canvas>` screenshot compression works cleanly under strict CSP.
-- **Active Deploy Blocker (2026-12-03):**
-  - Commit `f59a9da` is tested locally (`PASS ALL DESKTOP E2E CHECKS`, `PASS ALL MOBILE E2E CHECKS`) and pushed to `origin/main` (`https://github.com/Ikonik666/QR-Code-Payment-Setup`).
-  - Netlify deploy `6b1176dcf0adc07f80856b38` failed with: `Skipped due to account credit usage exceeded` (Free `nf_team_dev` plan). Production `https://desiteasestore.netlify.app/` remains on prior deploy `6b11674b9ea0f6efbc1f11b0` until credits reset or the Netlify team plan is upgraded.
-  - Note: Once the user resolves the Netlify Free credit exhaustion (or switches hosting to Cloudflare Pages / Vercel), trigger deploy or retry deploy in Netlify UI (`Trigger deploy`) to publish `f59a9da`.
+- **Live Production Verification (`https://desiteasenew.netlify.app/`, 2026-12-03):**
+  - Migrated & configured active site `desiteasenew` (`cc5b0534-cd23-469d-86b9-c94615b64845`):
+    - Added `TELEGRAM_BOT_TOKEN` & `TELEGRAM_ADMIN_IDS` (`8353424261,8562518369`) to Netlify env vars.
+    - Enabled Netlify HTML form detection (`ignore_html_forms: false`) and redeployed (`6b11a04895ad6a0e82df0adc`); form `desi-orders` (`6b11a05c5bb365abf82bbd85`) registered with `submission_count: 0`, and live HTML stripped `data-netlify="true"`.
+    - Confirmed Netlify email hook (`6b1179f37922cc7fc8dc0270`) sends `submission_created` notifications to `gursherweb@gmail.com` (`"DesiTease Payment"`).
+    - Verified `/api/submit-order` loads bot secrets (returns `400 Missing packs or Telegram username.` on `{}` instead of `500`), and live Playwright check passed with `allErrors: 0`, `hasHud: 0`, `paypalUsd: "$1.33"`, and restored original checkout layout (`v=40`).
+  - Older site `desiteasestore` (`9482c77f-0277-4929-8124-c78ea71b03b7`) remains on `6b11674b9ea0f6efbc1f11b0` due to `Skipped due to account credit usage exceeded`.
 - **Architectural & Platform Notes (2026-12-03):**
   - Commit `192dc5c` was reverted visually per user direction ("dont change the payment page layout, keep it as it was before.. and i want mail notifications as i was getting before from netlify..").
   - Root cause why `192dc5c` could drop Netlify emails: `nfTimer` aborted `fetch('/', ...)` after 1500ms while real Netlify Forms multipart POST takes ~2.3s–3.6s. Now both `fetch('/')` (25s timeout) and `fetch('/api/submit-order')` (25s timeout) run in parallel via `Promise.all([nfPromise, apiPromise])`.
