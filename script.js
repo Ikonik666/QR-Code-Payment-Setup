@@ -332,12 +332,10 @@
   function updateDetailButton() {
     if (!state.detailId) return;
     const button = $('#detailAdd');
-    const checkoutBtn = $('#detailCheckout');
     if (!button) return;
     const inCart = state.cart.has(state.detailId);
     button.textContent = inCart ? 'Remove' : 'Add to cart';
     button.dataset.add = state.detailId;
-    if (checkoutBtn) checkoutBtn.hidden = !inCart;
   }
 
   function renderCart() {
@@ -496,9 +494,6 @@
         $('#telegramInput').value = autoTgHandle;
       }
     }
-    if (draft.paymentNote && $('#paymentNoteInput') && !$('#paymentNoteInput').value) {
-      $('#paymentNoteInput').value = draft.paymentNote;
-    }
     if (options.tabId) {
       const targetTab = $('#' + options.tabId);
       if (targetTab) selectTab(targetTab, { skipSave: true });
@@ -507,21 +502,11 @@
       if (targetTab) selectTab(targetTab, { skipSave: true });
     }
 
-    const statusBox = $('#paypalStatusBox');
-    if (statusBox) {
-      statusBox.hidden = !draft.paypalInitiated;
-    }
-
     renderCheckout();
     if (!checkoutDialog.open) {
       checkoutDialog._opener = document.activeElement;
       checkoutDialog.showModal();
-      const tgInput = $('#telegramInput');
-      if (tgInput && !tgInput.value.trim()) {
-        tgInput.focus({ preventScroll: true });
-      } else {
-        $('.tab.is-active', checkoutDialog)?.focus({ preventScroll: true });
-      }
+      $('.tab.is-active', checkoutDialog)?.focus({ preventScroll: true });
     }
     saveCheckoutDraft({ open: true });
 
@@ -536,9 +521,6 @@
   function clearCheckoutError() {
     const errBox = $('#checkoutError');
     if (errBox) errBox.hidden = true;
-    $('#telegramField')?.classList.remove('is-invalid');
-    $('#screenshotField')?.classList.remove('is-invalid');
-    $('#paymentNoteField')?.classList.remove('is-invalid');
   }
 
   function showCheckoutError(msg) {
@@ -694,10 +676,6 @@
         ${warningHtml}
         <div class="co-bill-card">
           <div class="co-bill-row">
-            <span class="co-bill-lbl">Order Ref</span>
-            <span class="co-ref-row">#${escapeHtml(orderRef)}</span>
-          </div>
-          <div class="co-bill-row">
             <span class="co-bill-lbl">Order</span>
             <span class="co-bill-val">${itemSummaryText}</span>
           </div>
@@ -728,18 +706,9 @@
     const upiAmount = $('#upiAmount');
     if (upiAmount) upiAmount.textContent = payableStr;
 
-    // Update PayPal values & real anchor href (never popup-blocked & matches discounted total)
+    // Update PayPal values with discounted total
     if ($('#paypalInr')) $('#paypalInr').textContent = payableStr;
     if ($('#paypalUsd')) $('#paypalUsd').textContent = usd(usdAmount);
-    const paypalBtn = $('#paypalBtn');
-    const paypalUrl = `https://paypal.me/${CONFIG.paypalHandle}/${usdAmount.toFixed(2)}USD`;
-    if (paypalBtn) paypalBtn.href = paypalUrl;
-    const paypalBtnText = $('#paypalBtnText');
-    if (paypalBtnText) {
-      paypalBtnText.textContent = `Pay ${usd(usdAmount)} USD with PayPal`;
-    }
-    if ($('#paypalRefBadge')) $('#paypalRefBadge').textContent = `#${orderRef}`;
-    if ($('#paypalRefHint')) $('#paypalRefHint').textContent = `#${orderRef}`;
     const note = $('#paypalNote');
     if (note) {
       note.textContent = state.ratesLive
@@ -758,29 +727,7 @@
     if (amountField) amountField.value = payableStr;
     if (methodField) methodField.value = getActiveMethodName();
 
-    updateProofLabelsForMethod($('.tab.is-active')?.id || 'tab-upi');
     renderCrypto(finalTotal);
-  }
-
-  function updateProofLabelsForMethod(tabId) {
-    const sLabel = $('#screenshotLabel');
-    const pLabel = $('#paymentNoteLabel');
-    const pInput = $('#paymentNoteInput');
-    if (!sLabel || !pLabel || !pInput) return;
-
-    if (tabId === 'tab-paypal') {
-      sLabel.innerHTML = 'Upload PayPal Screenshot <em class="opt">(optional if TxID/Name filled)</em>';
-      pLabel.innerHTML = 'PayPal Name / Email / Transaction ID <b class="req">*</b>';
-      pInput.placeholder = 'PayPal email, full name, or Transaction ID';
-    } else if (tabId === 'tab-crypto') {
-      sLabel.innerHTML = 'Upload Screenshot <em class="opt">(optional if TxHash filled)</em>';
-      pLabel.innerHTML = 'Transaction Hash / TxID <b class="req">*</b>';
-      pInput.placeholder = 'Paste crypto TxHash / TxID';
-    } else {
-      sLabel.innerHTML = 'Upload Payment Screenshot <b class="req">*</b>';
-      pLabel.innerHTML = 'UPI Reference / UTR No. <em class="opt">(optional backup)</em>';
-      pInput.placeholder = '12-digit UPI UTR / Ref ID (optional)';
-    }
   }
 
   function getCartSummary() {
@@ -1035,7 +982,6 @@
     });
     const methodField = $('#formMethod');
     if (methodField) methodField.value = getActiveMethodName();
-    updateProofLabelsForMethod(tab.id);
     clearCheckoutError();
     if (!opts.skipSave) saveCheckoutDraft();
   }
@@ -1239,11 +1185,6 @@
       }
     });
 
-    $('#detailCheckout')?.addEventListener('click', () => {
-      if (detailDialog?.open) closeDialog(detailDialog);
-      openCheckout();
-    });
-
     $('#cartCheckout')?.addEventListener('click', () => openCheckout());
     $('#topCartBtn')?.addEventListener('click', () => openCheckout());
     $('#cartClear')?.addEventListener('click', () => {
@@ -1320,13 +1261,6 @@
     });
 
     $('#telegramInput')?.addEventListener('input', () => {
-      $('#telegramField')?.classList.remove('is-invalid');
-      clearCheckoutError();
-      saveCheckoutDraft();
-    });
-
-    $('#paymentNoteInput')?.addEventListener('input', () => {
-      $('#paymentNoteField')?.classList.remove('is-invalid');
       clearCheckoutError();
       saveCheckoutDraft();
     });
@@ -1335,7 +1269,6 @@
     screenshotInput?.addEventListener('change', async () => {
       const rawFile = screenshotInput.files?.[0];
       processedScreenshotFile = null;
-      $('#screenshotField')?.classList.remove('is-invalid');
       clearCheckoutError();
 
       let info = $('#screenshotFeedback');
@@ -1355,39 +1288,24 @@
       const readyFile = await compressScreenshot(rawFile);
       processedScreenshotFile = readyFile || rawFile;
       const kb = Math.max(1, Math.round(processedScreenshotFile.size / 1024));
-      info.textContent = `✓ ${processedScreenshotFile.name} ready (${kb} KB)`;
+      info.textContent = `✓ ${processedScreenshotFile.name} selected (${kb} KB)`;
     });
 
-    $('#paypalBtn')?.addEventListener('click', event => {
-      const tg = ($('#telegramInput')?.value || '').trim();
-      if (tg.length < 2) {
-        event.preventDefault();
-        $('#telegramField')?.classList.add('is-invalid');
-        $('#telegramInput')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        $('#telegramInput')?.focus();
-        toast('Enter your Telegram username first so we know where to send your packs!');
-        return;
-      }
-
+    $('#paypalBtn')?.addEventListener('click', () => {
       const pricing = getPricingBreakdown();
       const paypalUrl = `https://paypal.me/${CONFIG.paypalHandle}/${pricing.usdAmount.toFixed(2)}USD`;
-      const paypalBtn = $('#paypalBtn');
-      if (paypalBtn) {
-        paypalBtn.href = paypalUrl;
-      }
 
       saveCheckoutDraft({ open: true, tabId: 'tab-paypal', paypalInitiated: true });
-      const statusBox = $('#paypalStatusBox');
-      if (statusBox) statusBox.hidden = false;
-
-      // Immediately log PayPal payment intent to Telegram admins before user switches tabs/apps
       notifyPayPalInitiated();
 
-      // Inside Telegram Mini App WebView, open external browser cleanly for PayPal
       const twa = window.Telegram?.WebApp;
       if (twa?.openLink && twa?.platform && twa.platform !== 'unknown') {
-        event.preventDefault();
         twa.openLink(paypalUrl);
+        return;
+      }
+      const win = window.open(paypalUrl, '_blank', 'noopener');
+      if (!win) {
+        window.location.href = paypalUrl;
       }
     });
 
@@ -1430,37 +1348,23 @@
         return;
       }
 
-      const telegram = ($('#telegramInput')?.value || '').trim();
-      const paymentNote = ($('#paymentNoteInput')?.value || '').trim();
+      const tgInput = $('#telegramInput');
+      const telegram = (tgInput?.value || '').trim();
       const rawFile = screenshotInput?.files?.[0] || null;
       const method = getActiveMethodName();
 
-      if (telegram.length < 2) {
-        $('#telegramField')?.classList.add('is-invalid');
-        $('#telegramInput')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        $('#telegramInput')?.focus();
+      if (!telegram) {
+        tgInput?.reportValidity?.();
+        tgInput?.focus();
         toast('Please enter your Telegram username or phone number');
         return;
       }
 
       if (!rawFile) {
-        if (method === 'UPI' && paymentNote.length < 6) {
-          $('#screenshotField')?.classList.add('is-invalid');
-          $('#screenshotInput')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          toast('Please upload your UPI payment screenshot (or enter your 12-digit UTR below)');
-          return;
-        }
-        if ((method === 'PayPal' || method === 'Crypto') && paymentNote.length < 3) {
-          $('#paymentNoteField')?.classList.add('is-invalid');
-          $('#paymentNoteInput')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          $('#paymentNoteInput')?.focus();
-          toast(
-            method === 'PayPal'
-              ? 'Please upload screenshot OR enter your PayPal Name / Email / TxID'
-              : 'Please upload screenshot OR paste your Crypto TxID'
-          );
-          return;
-        }
+        screenshotInput?.reportValidity?.();
+        screenshotInput?.focus();
+        toast('Please upload your payment screenshot');
+        return;
       }
 
       const order = window.saveOrderData();
@@ -1471,84 +1375,80 @@
       const submitBtn = $('#orderSubmitBtn') || form.querySelector('button[type="submit"]');
       if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Optimizing &amp; Sending Order...';
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Uploading &amp; Verifying...';
       }
 
       try {
-        let uploadFile = null;
-        if (rawFile) {
-          uploadFile = processedScreenshotFile || await compressScreenshot(rawFile);
-          processedScreenshotFile = uploadFile;
-        }
+        const uploadFile = processedScreenshotFile || await compressScreenshot(rawFile) || rawFile;
+        processedScreenshotFile = uploadFile;
+        const itemSummary = $('#formItems')?.value || order.items.map(i => i.name).join(', ');
+        const amountStr = money(order.total);
 
+        // 1. Primary: Netlify Forms submission (triggers Netlify email notification as before)
+        const nfFd = new FormData();
+        nfFd.append('form-name', 'desi-orders');
+        nfFd.append('subject', `🔥 New DesiTease Payment Order — #${orderRef}`);
+        nfFd.append('items', itemSummary);
+        nfFd.append('amount', amountStr);
+        nfFd.append('method', method);
+        nfFd.append('bot-field', '');
+        nfFd.append('telegram', telegram);
+        nfFd.append('screenshot', uploadFile, uploadFile.name || 'screenshot.jpg');
+
+        // 2. Parallel: Direct Telegram alert backup
         const apiFd = new FormData();
         apiFd.append('stage', 'order_submitted');
         apiFd.append('orderRef', orderRef);
-        apiFd.append('items', ($('#formItems')?.value || order.items.map(i => i.name).join(', ')));
-        apiFd.append('amount', money(order.total));
+        apiFd.append('items', itemSummary);
+        apiFd.append('amount', amountStr);
         if (method === 'PayPal') {
           apiFd.append('usdAmount', `${usd(order.usdAmount)} USD`);
         }
         apiFd.append('method', method);
         apiFd.append('telegram', telegram);
-        if (paymentNote) apiFd.append('paymentNote', paymentNote);
-        if (uploadFile) apiFd.append('screenshot', uploadFile, uploadFile.name || 'screenshot.jpg');
+        apiFd.append('screenshot', uploadFile, uploadFile.name || 'screenshot.jpg');
 
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 25000);
+        const nfCtrl = new AbortController();
+        const nfTimer = setTimeout(() => nfCtrl.abort(), 25000);
+        const apiCtrl = new AbortController();
+        const apiTimer = setTimeout(() => apiCtrl.abort(), 25000);
 
-        let apiOk = false;
-        let apiError = '';
-        try {
-          const res = await fetch(CONFIG.orderApi, {
-            method: 'POST',
-            body: apiFd,
-            signal: controller.signal
-          });
-          const data = await res.json().catch(() => ({}));
-          apiOk = res.ok && !!data.ok;
-          if (!apiOk) apiError = data.error || `Server error (${res.status})`;
-        } catch (err) {
-          apiError = err?.name === 'AbortError'
-            ? 'Upload timed out on slow network. Please retry or tap Send on Telegram below.'
-            : 'Network error while sending order. Please retry or tap Send on Telegram below.';
-        } finally {
-          clearTimeout(timeoutId);
-        }
+        const nfPromise = fetch('/', {
+          method: 'POST',
+          body: nfFd,
+          signal: nfCtrl.signal
+        })
+          .then(res => res.ok)
+          .catch(() => false)
+          .finally(() => clearTimeout(nfTimer));
 
-        // Best-effort non-blocking backup copy to Netlify Forms (never blocks or masks Telegram delivery)
-        try {
-          const nfFd = new FormData();
-          nfFd.append('form-name', 'desi-orders');
-          nfFd.append('subject', `🔥 New DesiTease Payment Order — #${orderRef}`);
-          nfFd.append('items', $('#formItems')?.value || order.items.map(i => i.name).join(', '));
-          nfFd.append('amount', money(order.total));
-          nfFd.append('method', paymentNote ? `${method} (${paymentNote})` : method);
-          nfFd.append('telegram', telegram);
-          if (uploadFile) nfFd.append('screenshot', uploadFile, uploadFile.name || 'screenshot.jpg');
+        const apiPromise = fetch(CONFIG.orderApi, {
+          method: 'POST',
+          body: apiFd,
+          signal: apiCtrl.signal
+        })
+          .then(async res => {
+            const data = await res.json().catch(() => ({}));
+            return res.ok && !!data.ok;
+          })
+          .catch(() => false)
+          .finally(() => clearTimeout(apiTimer));
 
-          const nfCtrl = new AbortController();
-          const nfTimer = setTimeout(() => nfCtrl.abort(), 1500);
-          await fetch('/', { method: 'POST', body: nfFd, signal: nfCtrl.signal }).catch(() => {});
-          clearTimeout(nfTimer);
-        } catch {
-          /* ignore backup form errors */
-        }
+        const [nfOk, apiOk] = await Promise.all([nfPromise, apiPromise]);
 
-        if (apiOk) {
-          order.deliveredDirect = true;
+        if (nfOk || apiOk) {
           try {
             localStorage.setItem('orderData', JSON.stringify(order));
             localStorage.setItem(CONFIG.orderKey, JSON.stringify(order));
             localStorage.setItem(`desitease.order.${orderRef}`, JSON.stringify(order));
           } catch {}
           saveCheckoutDraft({ open: false, paypalInitiated: false, paymentNote: '' });
-          window.location.href = `/success?ref=${encodeURIComponent(orderRef)}`;
+          window.location.href = '/success';
           return;
         }
 
         resetSubmitButton();
-        showCheckoutError(apiError || 'Could not deliver order automatically. Tap the blue Telegram button below to send your proof instantly!');
+        showCheckoutError('Upload timed out or network failed. Please retry or tap Send on Telegram below.');
       } catch {
         resetSubmitButton();
         showCheckoutError('Upload could not complete. Please retry or tap the Telegram button below to send your order directly.');

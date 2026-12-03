@@ -41,7 +41,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Montserrat:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/style.css?v=38">
+<link rel="stylesheet" href="/style.css?v=39">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 
@@ -335,10 +335,7 @@
     <dl class="specs" id="detailSpecs"></dl>
     <div class="dlg__foot">
       <p class="price"><s class="price__was" id="detailWas">₹0</s><span class="price__now" id="detailNow">₹0</span></p>
-      <div class="dlg__actions">
-        <button class="cta cta--sm" type="button" id="detailAdd">Add to cart</button>
-        <button class="cta cta--sm cta--checkout" type="button" id="detailCheckout" hidden>Checkout →</button>
-      </div>
+      <button class="cta cta--sm" type="button" id="detailAdd">Add to cart</button>
     </div>
   </div>
 </dialog>
@@ -354,8 +351,52 @@
     <!-- Transparent Price & Savings Breakdown -->
     <div id="orderSummary"></div>
 
-    <!-- Unified Order Form (Netlify Forms skeleton + Direct Instant Delivery API) -->
-    <form class="order" id="orderForm" name="desi-orders" method="POST" data-netlify="true" netlify-honeypot="bot-field" enctype="multipart/form-data" action="/success" novalidate>
+    <!-- Tabs with authentic icons -->
+    <div class="tabs" role="tablist" aria-label="Payment method">
+      <button class="tab is-active" role="tab" id="tab-upi" aria-controls="pane-upi" aria-selected="true" type="button"><i class="fas fa-qrcode"></i> UPI</button>
+      <button class="tab" role="tab" id="tab-paypal" aria-controls="pane-paypal" aria-selected="false" type="button"><i class="fab fa-paypal"></i> PayPal</button>
+      <button class="tab" role="tab" id="tab-crypto" aria-controls="pane-crypto" aria-selected="false" type="button"><i class="fab fa-bitcoin"></i> Crypto</button>
+    </div>
+
+    <!-- UPI Pane -->
+    <section class="pane is-active" id="pane-upi" role="tabpanel" aria-labelledby="tab-upi">
+      <div class="co-pay-instruction">
+        Scan &amp; pay exactly <strong id="upiAmount">₹0</strong> with any UPI App
+      </div>
+      <div class="qr-wrap">
+        <img class="qr" src="/upi-qr.jpg?v=3" width="220" height="220" alt="DesiTease UPI payment QR code" decoding="async" fetchpriority="low">
+      </div>
+      <a class="qr-download-link" href="/upi-qr.jpg?v=3" download="desitease-upi-qr.jpg">
+        <i class="fas fa-download"></i> Download QR Code
+      </a>
+      <div class="upi-id">
+        <span class="upi-id-label">UPI ID:</span>
+        <code class="upi-id-value">7973341301@okbizaxis</code>
+      </div>
+    </section>
+
+    <!-- PayPal -->
+    <section class="pane" id="pane-paypal" role="tabpanel" aria-labelledby="tab-paypal" hidden>
+      <p class="pane__hint">International checkout via PayPal (Cards / Balance).</p>
+      <div class="fx">
+        <span id="paypalInr">₹0</span>
+        <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg>
+        <span id="paypalUsd">$0.00</span>
+        <em id="paypalNote">includes 20% international processing · live rate</em>
+      </div>
+      <button class="cta cta--paypal" type="button" id="paypalBtn"><i class="fab fa-paypal"></i> Pay with PayPal</button>
+      <p class="pane__foot">Secure payment via PayPal. After payment, enter your Telegram and upload your screenshot below.</p>
+    </section>
+
+    <!-- Crypto -->
+    <section class="pane" id="pane-crypto" role="tabpanel" aria-labelledby="tab-crypto" hidden>
+      <p class="pane__hint">Pick a network — amount is calculated automatically. Send exact amount, then upload screenshot below.</p>
+      <div class="crypto" id="cryptoList"></div>
+      <p class="pane__foot">Amounts include a 20% crypto-processing margin. Rates refresh every 10 minutes.</p>
+    </section>
+
+    <!-- Form -->
+    <form class="order" name="desi-orders" method="POST" data-netlify="true" netlify-honeypot="bot-field" enctype="multipart/form-data" action="/success">
       <input type="hidden" name="form-name" value="desi-orders">
       <input type="hidden" name="subject" value="🔥 New DesiTease Payment Order — %{formName} #%{submissionId}">
       <input type="hidden" name="items" id="formItems">
@@ -363,81 +404,17 @@
       <input type="hidden" name="method" id="formMethod">
       <p class="hp" aria-hidden="true" style="display:none !important;"><label>Leave this field empty <input name="bot-field" tabindex="-1" autocomplete="off"></label></p>
 
-      <!-- Step 1: Capture Telegram handle BEFORE opening external PayPal / UPI apps -->
-      <div class="co-step">
-        <label class="field" id="telegramField">
-          <span>1. Your Telegram @username <b class="req">*</b></span>
-          <input type="text" name="telegram" id="telegramInput" placeholder="@YourTelegram or Phone No." required autocomplete="off">
-          <small>Private vault access links will be sent to this Telegram account.</small>
-        </label>
-      </div>
+      <label class="field">
+        <span>Telegram username</span>
+        <input type="text" name="telegram" id="telegramInput" placeholder="Telegram Username (@YourName)" required autocomplete="off">
+        <small>If no username, enter registered phone number</small>
+      </label>
 
-      <!-- Step 2: Payment Methods -->
-      <div class="co-step-head">2. Choose Payment Method &amp; Pay</div>
-      <div class="tabs" role="tablist" aria-label="Payment method">
-        <button class="tab is-active" role="tab" id="tab-upi" aria-controls="pane-upi" aria-selected="true" type="button"><i class="fas fa-qrcode"></i> UPI</button>
-        <button class="tab" role="tab" id="tab-paypal" aria-controls="pane-paypal" aria-selected="false" type="button"><i class="fab fa-paypal"></i> PayPal</button>
-        <button class="tab" role="tab" id="tab-crypto" aria-controls="pane-crypto" aria-selected="false" type="button"><i class="fab fa-bitcoin"></i> Crypto</button>
-      </div>
-
-      <!-- UPI Pane -->
-      <section class="pane is-active" id="pane-upi" role="tabpanel" aria-labelledby="tab-upi">
-        <div class="co-pay-instruction">
-          Scan &amp; pay exactly <strong id="upiAmount">₹0</strong> with any UPI App
-        </div>
-        <div class="qr-wrap">
-          <img class="qr" src="/upi-qr.jpg?v=3" width="220" height="220" alt="DesiTease UPI payment QR code" decoding="async" fetchpriority="low">
-        </div>
-        <a class="qr-download-link" href="/upi-qr.jpg?v=3" download="desitease-upi-qr.jpg">
-          <i class="fas fa-download"></i> Download QR Code
-        </a>
-        <div class="upi-id">
-          <span class="upi-id-label">UPI ID:</span>
-          <code class="upi-id-value">7973341301@okbizaxis</code>
-        </div>
-      </section>
-
-      <!-- PayPal Pane -->
-      <section class="pane" id="pane-paypal" role="tabpanel" aria-labelledby="tab-paypal" hidden>
-        <p class="pane__hint">International checkout via PayPal (Cards / Balance). Enter your Telegram handle above before tapping Pay.</p>
-        <div class="fx">
-          <span id="paypalInr">₹0</span>
-          <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg>
-          <span id="paypalUsd">$0.00</span>
-          <em id="paypalNote">includes 20% international processing · live rate</em>
-        </div>
-        <a class="cta cta--paypal" id="paypalBtn" href="https://paypal.me/desitease" target="_blank" rel="noopener noreferrer">
-          <i class="fab fa-paypal"></i> <span id="paypalBtnText">Pay with PayPal</span>
-        </a>
-        <div class="co-paypal-status" id="paypalStatusBox" hidden>
-          <b>✓ PayPal opened — Order <span id="paypalRefBadge">#DT</span> logged!</b>
-          <span>Once payment completes, return here, attach a screenshot (or enter your PayPal Name/TxID below), and tap <b>Submit &amp; Get Access</b>.</span>
-        </div>
-        <p class="pane__foot">Secure payment via PayPal. Include your Telegram handle or Ref <code id="paypalRefHint">#DT</code> in the PayPal note if possible.</p>
-      </section>
-
-      <!-- Crypto Pane -->
-      <section class="pane" id="pane-crypto" role="tabpanel" aria-labelledby="tab-crypto" hidden>
-        <p class="pane__hint">Pick a network — amount is calculated automatically. Send exact amount, then confirm below.</p>
-        <div class="crypto" id="cryptoList"></div>
-        <p class="pane__foot">Amounts include a 20% crypto-processing margin. Rates refresh every 10 minutes.</p>
-      </section>
-
-      <!-- Step 3: Proof & Submit -->
-      <div class="co-step co-step--proof">
-        <div class="co-step-head">3. Confirm Your Payment</div>
-
-        <label class="field" id="screenshotField">
-          <span id="screenshotLabel">Upload Payment Screenshot <b class="req" id="screenshotReqMark">*</b></span>
-          <input type="file" name="screenshot" id="screenshotInput" accept="image/*">
-          <small id="screenshotHelp">Large phone screenshots are optimized automatically. We match and send access within minutes.</small>
-        </label>
-
-        <label class="field" id="paymentNoteField">
-          <span id="paymentNoteLabel">PayPal Email / Name / Transaction ID <em class="opt">(optional)</em></span>
-          <input type="text" id="paymentNoteInput" placeholder="e.g. PayPal name/email, TxID, or 12-digit UPI UTR" autocomplete="off">
-        </label>
-      </div>
+      <label class="field">
+        <span>Upload Payment Screenshot</span>
+        <input type="file" name="screenshot" id="screenshotInput" accept="image/*" required>
+        <small>PNG or JPG. We match it against your order and send access.</small>
+      </label>
 
       <div class="co-error" id="checkoutError" role="alert" hidden>
         <p id="checkoutErrorText"></p>
@@ -464,6 +441,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="/script.js?v=39" defer></script>
+<script src="/script.js?v=40" defer></script>
 </body>
 </html>
