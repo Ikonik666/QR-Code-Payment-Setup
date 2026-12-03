@@ -1,10 +1,10 @@
 # Living Memory: DesiTease Web Storefront (`desiteasestore.netlify.app`)
 
 ## 1. Project Identity
-- **Production URL:** `https://desiteasestore.netlify.app/`
-- **Netlify Site ID:** `9482c77f-0277-4929-8124-c78ea71b03b7` (Team: `justgursher`, Free plan)
+- **Production URL (Active):** `https://desiteasenew.netlify.app/` (Site ID: `cc5b0534-cd23-469d-86b9-c94615b64845`, Team: `gursherweb`, Owner: `gursherweb@gmail.com`, Free plan)
+- **Previous URL (Credit-Capped):** `https://desiteasestore.netlify.app/` (Site ID: `9482c77f-0277-4929-8124-c78ea71b03b7`, Team: `justgursher`, Free plan — hit 100 form submissions and `account credit usage exceeded`)
 - **GitHub Repo:** `https://github.com/Ikonik666/QR-Code-Payment-Setup` (branch `main`, **PUBLIC repo — NO SECRETS**)
-- **Primary Admin Email / Team Owner:** `justgursher@gmail.com`
+- **Order Email Notification Target:** `gursherweb@gmail.com` (Subject: `"DesiTease Payment"`, hook `6b1179f37922cc7fc8dc0270`)
 - **Telegram Notification Bot:** `@DesiTeaseStoreBot` -> Admins `8353424261` (`@desitease_5`) and `8562518369` (`@DesiTease_4`)
 
 ## 2. Root-Cause Findings (2026-12-03 Diagnostic Audit)
