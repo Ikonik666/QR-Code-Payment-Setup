@@ -2763,3 +2763,119 @@ html[data-gate="accepted"] .gate { display: none; }
     display: none;
   }
 }
+
+/* =========================================================
+   CHECKOUT RELIABILITY, STEPS & DETAIL MODAL ACTIONS
+   ========================================================= */
+.dlg__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cta--checkout {
+  background: linear-gradient(135deg, #10b981, #059669);
+  box-shadow: 0 10px 26px rgba(16, 185, 129, 0.32);
+}
+
+.cta--checkout:hover {
+  box-shadow: 0 14px 32px rgba(16, 185, 129, 0.45);
+}
+
+.dlg--checkout .tabs {
+  margin-top: 0;
+  margin-bottom: 4px;
+}
+
+.co-step {
+  padding: 12px 13px;
+  border-radius: var(--r-md, 10px);
+  background: rgba(14, 19, 32, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: grid;
+  gap: 10px;
+}
+
+.co-step-head {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--ink, #f8fafc);
+}
+
+.req {
+  color: #ff4757;
+  font-weight: 800;
+}
+
+.opt {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--ink-3, #94a3b8);
+}
+
+.field.is-invalid input {
+  border-color: #ff4757 !important;
+  box-shadow: 0 0 0 2px rgba(255, 71, 87, 0.28);
+}
+
+.co-ref-row {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  font-size: 0.78rem;
+  color: #f5c451;
+  font-weight: 800;
+}
+
+.co-paypal-status {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: var(--r-sm, 8px);
+  background: rgba(46, 213, 115, 0.12);
+  border: 1px solid rgba(46, 213, 115, 0.4);
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  display: grid;
+  gap: 4px;
+}
+
+.co-paypal-status b {
+  color: #2ed573;
+}
+
+.co-error {
+  padding: 12px 13px;
+  border-radius: var(--r-sm, 8px);
+  background: rgba(255, 71, 87, 0.14);
+  border: 1px solid rgba(255, 71, 87, 0.45);
+  color: #fecaca;
+  font-size: 0.8rem;
+  display: grid;
+  gap: 10px;
+}
+
+.co-error p {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.co-error__tg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: #229ed9;
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 6px 18px rgba(34, 158, 217, 0.35);
+}
+
+.co-error__tg:hover {
+  filter: brightness(1.08);
+}

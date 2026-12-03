@@ -15,7 +15,10 @@
 
   function readOrder() {
     try {
-      const raw = localStorage.getItem('orderData') || localStorage.getItem('dt-last-order');
+      const refParam = new URLSearchParams(window.location.search).get('ref');
+      const raw = (refParam && localStorage.getItem(`desitease.order.${refParam}`))
+        || localStorage.getItem('orderData')
+        || localStorage.getItem('dt-last-order');
       if (!raw) return null;
       const order = JSON.parse(raw);
       if (!order || !Array.isArray(order.items) || order.items.length === 0) return null;
@@ -35,11 +38,14 @@
       const date = order.date ? new Date(order.date) : new Date();
 
       return {
+        orderRef: typeof order.orderRef === 'string' && order.orderRef ? order.orderRef : (refParam || ''),
         items,
         total: Number.isFinite(statedTotal) && statedTotal > 0 ? statedTotal : sum,
         saved: Number(order.saved) > 0 ? Number(order.saved) : 0,
+        usdAmount: Number(order.usdAmount) > 0 ? Number(order.usdAmount) : 0,
         method: typeof order.method === 'string' ? order.method : '',
         telegram: typeof order.telegram === 'string' ? order.telegram : '',
+        paymentNote: typeof order.paymentNote === 'string' ? order.paymentNote : '',
         date: Number.isFinite(date.getTime()) ? date : new Date()
       };
     } catch (e) {
@@ -47,8 +53,9 @@
     }
   }
 
-  function orderReference(date) {
-    return 'DT-' + date.getTime().toString(36).toUpperCase().slice(-6);
+  function orderReference(order) {
+    if (order.orderRef) return order.orderRef;
+    return 'DT-' + order.date.getTime().toString(36).toUpperCase().slice(-6);
   }
 
   function formatDate(date) {
@@ -93,9 +100,10 @@
       box.appendChild(saved);
     }
 
+    const ref = orderReference(order);
     const meta = $('#orderMeta');
     if (meta) {
-      meta.textContent = `${orderReference(order.date)} · ${formatDate(order.date)}`;
+      meta.textContent = `${ref} · ${formatDate(order.date)}`;
       meta.hidden = false;
     }
 
@@ -104,10 +112,12 @@
       const lines = [
         'Hi DesiTease — order confirmation',
         '',
-        `Order: ${orderReference(order.date)}`,
+        `Order: ${ref}`,
         `Placed: ${formatDate(order.date)}`,
         ...(order.method ? [`Payment method: ${order.method}`] : []),
+        ...(order.usdAmount && order.method === 'PayPal' ? [`PayPal USD: $${order.usdAmount.toFixed(2)} USD`] : []),
         ...(order.telegram ? [`My Telegram: ${order.telegram}`] : []),
+        ...(order.paymentNote ? [`Payment Ref / TxID: ${order.paymentNote}`] : []),
         '',
         'Items:',
         ...order.items.map(item => `• ${item.name} — ${money(item.price)}`),
@@ -115,10 +125,10 @@
         ...(order.saved > 0 ? [`Bundle saving: − ${money(order.saved)}`] : []),
         `Total: ${money(order.total)}`,
         '',
-        'I have submitted the payment screenshot on the site. Please verify it and send my private Telegram access.'
+        'I have submitted my order on the site. Please verify it and send my private Telegram access.'
       ];
       button.href = `https://t.me/${TELEGRAM_USERNAME}?text=${encodeURIComponent(lines.join('\n'))}`;
-      button.setAttribute('aria-label', 'Send your order confirmation to DesiTease on Telegram');
+      button.setAttribute('aria-label', 'Message DesiTease on Telegram for fastest activation');
     }
   }
 

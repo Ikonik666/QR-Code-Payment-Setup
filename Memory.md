@@ -1,0 +1,31 @@
+# Living Memory: DesiTease Web Storefront (`desiteasestore.netlify.app`)
+
+## 1. Project Identity
+- **Production URL:** `https://desiteasestore.netlify.app/`
+- **Netlify Site ID:** `9482c77f-0277-4929-8124-c78ea71b03b7` (Team: `justgursher`, Free plan)
+- **GitHub Repo:** `https://github.com/Ikonik666/QR-Code-Payment-Setup` (branch `main`, **PUBLIC repo — NO SECRETS**)
+- **Primary Admin Email / Team Owner:** `justgursher@gmail.com`
+- **Telegram Notification Bot:** `@DesiTeaseStoreBot` -> Admins `8353424261` (`@desitease_5`) and `8562518369` (`@DesiTease_4`)
+
+## 2. Root-Cause Findings (2026-12-03 Diagnostic Audit)
+- **Finding 1 — Netlify Forms Quota + Missing Email Alerts:**
+  - Netlify Form `desi-orders` reached `submission_count: 99` (`#101`) on Free tier (100/month cap).
+  - Relying solely on Netlify email meant any Akismet spam false-positive, quota cap, or Gmail spam filter silently dropped order notifications. Zero PayPal orders appeared in the last 20 Netlify Form submissions.
+- **Finding 2 — Checkout "Stuck" Failures:**
+  - Client did native full-page `POST /success` with `submitBtn.disabled = true` and `Uploading & Verifying...` spinner; any >8MB phone image (Netlify hard cap) or >30s slow upload left users stuck forever or locked in `bfcache`.
+  - Pack Detail modal (`#detailDialog`) lacked a Checkout button when item was added, trapping users behind backdrop.
+  - `script.js` had an unclosed `$$('.tab').forEach(...)` wrapping global click/coupon listeners 3x.
+- **Finding 3 — PayPal Blind Spot & Bugs:**
+  - `#paypalBtn` used `cartTotal()` instead of discounted total (charging 2x on Sundays), referenced nonexistent `#paypalBtnText`, used `window.open()` (blocked by mobile WebViews), did not ask/log Telegram username before opening `paypal.me`, and forced screenshot upload (`required`) even when PayPal payers closed or lacked a screenshot.
+- **Finding 4 — Live Deploy CSP / Assets:**
+  - Netlify public HUD injects `/netlify/scripts/hud` inline trigger (benign). Site's own CSP enforces `script-src 'self'`.
+
+## 3. Implemented Fixes & Verification (2026-12-03)
+- **Serverless Telegram Order Delivery (`/api/submit-order`):**
+  - `netlify/functions/submit-order.mjs` receives both `paypal_initiated` (instant alert before user leaves for PayPal) and `order_submitted` (multipart screenshot + order ref + TxID/note), forwarding directly via Telegram Bot API (`sendPhoto` -> `sendDocument` -> `sendMessage` fallback) to `TELEGRAM_ADMIN_IDS` (`8353424261,8562518369`).
+  - Bypassed public repo secret leak risk: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_IDS` live only in Netlify environment variables; `netlify.toml` publishes only `dist/`.
+  - CSP `_headers` updated (`img-src 'self' data: blob:`) so `<canvas>` screenshot compression works cleanly under strict CSP.
+- **Test Status:**
+  - `node --check` passed on `script.js`, `success-script.js`, and `netlify/functions/submit-order.mjs`.
+  - Unit tests (`test_submit_order.mjs`): ALL PASSED (PayPal pre-payment alert + button, multipart `sendPhoto` + space-safe URL button omission, honeypot quiet drop).
+  - Playwright E2E (`test_e2e_checkout.js`, Desktop `1280x800` + Mobile `390x844`): ALL PASSED (zero console/page errors, `#detailDialog` `Checkout ->` action, PayPal empty-Telegram guard, `paypal_initiated` alert, mobile reload auto-restore, 502 error recovery + Telegram fallback link, Sunday `₹834` PayPal USD parity, 10,887 KB -> 1,511 KB screenshot compression, `/success?ref=...` rendering).

@@ -1,5 +1,6 @@
-# Local Netlify folder
+# Local Netlify folder & build output
 .netlify
+dist/
 
 # Python build helpers
 __pycache__/

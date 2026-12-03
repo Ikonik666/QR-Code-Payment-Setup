@@ -1,21 +1,26 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
 # DesiTease — Netlify build configuration
-# The site is a static build: no build command, publish from the repo root.
+# Copies only public storefront files into dist/ so serverless functions, docs, and tools remain private.
 
 [build]
-  publish = "."
-  command = ""
+  publish = "dist"
+  command = "rm -rf dist && mkdir -p dist && cp -r assets dist/ && cp -f *.html *.css *.js *.webp *.jpg *.png *.svg *.ico *.txt *.xml site.webmanifest _headers dist/"
 
 [build.processing]
   skip_processing = false
   html_minify = true
   css_minify = true
   js_minify = true
-  # images are pre-optimised by tools/make-assets.py — leave them alone so the
-  # UPI QR keeps full contrast for scanning
+  # images are pre-optimised — leave them alone so the UPI QR keeps crisp contrast for scanning
   image_minify = false
 
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
 [context.deploy-preview]
-  publish = "."
+  publish = "dist"
 
 [context.branch-deploy]
-  publish = "."
+  publish = "dist"

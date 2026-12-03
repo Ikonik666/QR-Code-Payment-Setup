@@ -41,7 +41,10 @@
     ageKey: 'desitease.age.v1',
     ageLegacyKey: 'dt-age-verified',
     cartKey: 'desitease.cart.v1',
-    orderKey: 'orderData'
+    orderKey: 'orderData',
+    draftKey: 'desitease.checkout.draft.v1',
+    telegramSupport: 'DesiTease_4',
+    orderApi: '/api/submit-order'
   };
 
   const COINS = [
@@ -329,10 +332,12 @@
   function updateDetailButton() {
     if (!state.detailId) return;
     const button = $('#detailAdd');
+    const checkoutBtn = $('#detailCheckout');
     if (!button) return;
     const inCart = state.cart.has(state.detailId);
-    button.textContent = inCart ? 'Remove from cart' : 'Add to cart';
+    button.textContent = inCart ? 'Remove' : 'Add to cart';
     button.dataset.add = state.detailId;
+    if (checkoutBtn) checkoutBtn.hidden = !inCart;
   }
 
   function renderCart() {
@@ -412,47 +417,182 @@
      8. Checkout
      --------------------------------------------------------- */
   let activeCoin = COINS[0];
+  let processedScreenshotFile = null;
+  let lastNotifiedPayPalKey = '';
+  const DRAFT_TTL_MS = 30 * 60 * 1000;
+
+  function readCheckoutDraft() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CONFIG.draftKey) || 'null');
+      if (!raw || typeof raw !== 'object') return {};
+      if (raw.updatedAt && Date.now() - raw.updatedAt > DRAFT_TTL_MS) {
+        return { telegram: raw.telegram || '' };
+      }
+      return raw;
+    } catch {
+      return {};
+    }
+  }
+
+  function generateOrderRef() {
+    const rand = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+    const ts = Date.now().toString(36).toUpperCase().slice(-4);
+    return `DT-${ts}${rand}`.slice(0, 10);
+  }
+
+  function ensureOrderRef() {
+    const draft = readCheckoutDraft();
+    if (!state.orderRef) {
+      state.orderRef = draft.orderRef || generateOrderRef();
+    }
+    return state.orderRef;
+  }
+
+  function saveCheckoutDraft(patch = {}) {
+    try {
+      const prev = readCheckoutDraft();
+      const next = {
+        ...prev,
+        orderRef: ensureOrderRef(),
+        tabId: $('.tab.is-active')?.id || prev.tabId || 'tab-upi',
+        telegram: ($('#telegramInput')?.value ?? prev.telegram ?? '').trim(),
+        paymentNote: ($('#paymentNoteInput')?.value ?? prev.paymentNote ?? '').trim(),
+        updatedAt: Date.now(),
+        ...patch
+      };
+      localStorage.setItem(CONFIG.draftKey, JSON.stringify(next));
+    } catch {
+      /* ignore private browsing storage errors */
+    }
+  }
+
+  function getActiveMethodName() {
+    const activeTab = $('.tab.is-active');
+    const methods = { 'tab-upi': 'UPI', 'tab-paypal': 'PayPal', 'tab-crypto': 'Crypto' };
+    return methods[activeTab?.id] || 'UPI';
+  }
 
   function grabMega() {
     packs.forEach(pack => state.cart.add(pack.id));
     renderCart();
   }
 
-  function openCheckout() {
+  function openCheckout(options = {}) {
     if (state.cart.size === 0) {
       toast('Your cart is empty');
       return;
     }
     if (!checkoutDialog) return;
     $('#toast')?.classList.remove('is-on');
+    clearCheckoutError();
+
+    const draft = readCheckoutDraft();
+    const tgWebAppUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
+    const autoTgHandle = tgWebAppUser?.username ? `@${tgWebAppUser.username}` : '';
+    if ($('#telegramInput') && !$('#telegramInput').value) {
+      if (draft.telegram) {
+        $('#telegramInput').value = draft.telegram;
+      } else if (autoTgHandle) {
+        $('#telegramInput').value = autoTgHandle;
+      }
+    }
+    if (draft.paymentNote && $('#paymentNoteInput') && !$('#paymentNoteInput').value) {
+      $('#paymentNoteInput').value = draft.paymentNote;
+    }
+    if (options.tabId) {
+      const targetTab = $('#' + options.tabId);
+      if (targetTab) selectTab(targetTab, { skipSave: true });
+    } else if (draft.open && draft.tabId) {
+      const targetTab = $('#' + draft.tabId);
+      if (targetTab) selectTab(targetTab, { skipSave: true });
+    }
+
+    const statusBox = $('#paypalStatusBox');
+    if (statusBox) {
+      statusBox.hidden = !draft.paypalInitiated;
+    }
+
     renderCheckout();
     if (!checkoutDialog.open) {
       checkoutDialog._opener = document.activeElement;
       checkoutDialog.showModal();
+      const tgInput = $('#telegramInput');
+      if (tgInput && !tgInput.value.trim()) {
+        tgInput.focus({ preventScroll: true });
+      } else {
+        $('.tab.is-active', checkoutDialog)?.focus({ preventScroll: true });
+      }
     }
+    saveCheckoutDraft({ open: true });
+
     requestAnimationFrame(() => {
       const dlgBody = checkoutDialog.querySelector('.dlg__body');
-      if (dlgBody) {
-        dlgBody.scrollTop = dlgBody.scrollHeight;
+      if (dlgBody && !options.preserveScroll) {
+        dlgBody.scrollTop = 0;
       }
     });
   }
 
-  function upiLink(total) {
-    const params = new URLSearchParams({
-      pa: CONFIG.upiId,
-      pn: 'DesiTease',
-      am: String(Math.round(total)),
-      cu: 'INR',
-      tn: 'DesiTease order'
-    });
-    return `upi://pay?${params.toString()}`;
+  function clearCheckoutError() {
+    const errBox = $('#checkoutError');
+    if (errBox) errBox.hidden = true;
+    $('#telegramField')?.classList.remove('is-invalid');
+    $('#screenshotField')?.classList.remove('is-invalid');
+    $('#paymentNoteField')?.classList.remove('is-invalid');
   }
 
-  function renderCheckout() {
+  function showCheckoutError(msg) {
+    const errBox = $('#checkoutError');
+    const errText = $('#checkoutErrorText');
+    const errTg = $('#checkoutErrorTg');
+    const { items, finalTotal } = getPricingBreakdown();
+    const orderRef = ensureOrderRef();
+    const method = getActiveMethodName();
+    const tg = ($('#telegramInput')?.value || '').trim();
+    const note = ($('#paymentNoteInput')?.value || '').trim();
+
+    if (errText) errText.textContent = msg;
+    if (errTg) {
+      const lines = [
+        'Hi DesiTease — need help submitting my payment order',
+        `Order Ref: ${orderRef}`,
+        `Method: ${method}`,
+        `Total: ${money(finalTotal)}`,
+        tg ? `My Telegram: ${tg}` : null,
+        note ? `Ref / TxID: ${note}` : null,
+        'Packs: ' + items.map(i => i.name).join(', '),
+      ].filter(Boolean);
+      errTg.href = `https://t.me/${CONFIG.telegramSupport}?text=${encodeURIComponent(lines.join('\n'))}`;
+    }
+    if (errBox) {
+      errBox.hidden = false;
+      errBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
+  function closeDialog(dlg) {
+    if (!dlg) return;
+    if (dlg === checkoutDialog) {
+      saveCheckoutDraft({ open: false });
+      resetSubmitButton();
+    }
+    if (dlg.open) dlg.close();
+  }
+
+  function resetSubmitButton() {
+    const submitBtn = $('#orderSubmitBtn') || $('.order button[type="submit"]');
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.style.pointerEvents = '';
+      submitBtn.style.opacity = '';
+      submitBtn.innerHTML = '<i class="fas fa-check-circle"></i> Submit &amp; Get Access';
+    }
+  }
+
+  function getPricingBreakdown() {
     const { mega: isMega, lines, saved } = cartLines();
     const baseTotal = cartTotal();
-    const summary = getCartSummary();
+    const itemsList = packs.filter(pack => state.cart.has(pack.id));
     const isSunday = isSundayActive();
 
     const isFullCollection = isMega;
@@ -464,8 +604,8 @@
       couponDiscount = Math.round(mega.price * 0.50);
     }
     const finalTotal = Math.max(0, baseTotal - couponDiscount);
+    const totalSaved = (hasSundayCoupon && isFullCollection) ? (mega.was - finalTotal) : saved;
 
-    // Calculate Original MRP, Discount Amount, Discount Label, and Total Savings
     let originalPrice = baseTotal;
     let discountAmount = 0;
     let discountLabel = '';
@@ -488,6 +628,30 @@
       discountLabel = `🎉 Bundle Discount (${discountPercent}% OFF)`;
       savingsText = `🎉 You save ${money(saved)} (${discountPercent}% OFF) on this order!`;
     }
+
+    return {
+      isMega,
+      lines,
+      items: itemsList,
+      baseTotal,
+      saved: totalSaved,
+      isSunday,
+      isFullCollection,
+      hasSundayCoupon,
+      couponDiscount,
+      finalTotal,
+      originalPrice,
+      discountAmount,
+      discountLabel,
+      savingsText,
+      usdAmount: paypalUsd(finalTotal)
+    };
+  }
+
+  function renderCheckout() {
+    const pricing = getPricingBreakdown();
+    const { lines, items: itemsList, isFullCollection, hasSundayCoupon, finalTotal, originalPrice, discountAmount, discountLabel, savingsText, usdAmount } = pricing;
+    const orderRef = ensureOrderRef();
 
     const summaryBox = $('#orderSummary');
     if (summaryBox) {
@@ -530,6 +694,10 @@
         ${warningHtml}
         <div class="co-bill-card">
           <div class="co-bill-row">
+            <span class="co-bill-lbl">Order Ref</span>
+            <span class="co-ref-row">#${escapeHtml(orderRef)}</span>
+          </div>
+          <div class="co-bill-row">
             <span class="co-bill-lbl">Order</span>
             <span class="co-bill-val">${itemSummaryText}</span>
           </div>
@@ -560,18 +728,18 @@
     const upiAmount = $('#upiAmount');
     if (upiAmount) upiAmount.textContent = payableStr;
 
-    // Update 1-Tap Mobile UPI Intent Link with exact total
-    const intent = $('#upiIntentBtn');
-    if (intent) intent.href = upiLink(finalTotal);
-
-    // Update PayPal values
-    const usdAmount = paypalUsd(finalTotal);
+    // Update PayPal values & real anchor href (never popup-blocked & matches discounted total)
     if ($('#paypalInr')) $('#paypalInr').textContent = payableStr;
     if ($('#paypalUsd')) $('#paypalUsd').textContent = usd(usdAmount);
+    const paypalBtn = $('#paypalBtn');
+    const paypalUrl = `https://paypal.me/${CONFIG.paypalHandle}/${usdAmount.toFixed(2)}USD`;
+    if (paypalBtn) paypalBtn.href = paypalUrl;
     const paypalBtnText = $('#paypalBtnText');
     if (paypalBtnText) {
-      paypalBtnText.textContent = `Pay with PayPal (${usd(usdAmount)} USD)`;
+      paypalBtnText.textContent = `Pay ${usd(usdAmount)} USD with PayPal`;
     }
+    if ($('#paypalRefBadge')) $('#paypalRefBadge').textContent = `#${orderRef}`;
+    if ($('#paypalRefHint')) $('#paypalRefHint').textContent = `#${orderRef}`;
     const note = $('#paypalNote');
     if (note) {
       note.textContent = state.ratesLive
@@ -580,23 +748,129 @@
     }
 
     // Fill Netlify hidden inputs
-    const items = $('#formItems');
-    const amount = $('#formAmount');
-    if (items) {
+    const itemsField = $('#formItems');
+    const amountField = $('#formAmount');
+    const methodField = $('#formMethod');
+    if (itemsField) {
       const couponSuffix = (hasSundayCoupon && isFullCollection) ? ' [Sunday 50% OFF Full Collection]' : '';
-      items.value = summary.items.map(item => item.name).join(', ') + couponSuffix;
+      itemsField.value = itemsList.map(item => item.name).join(', ') + couponSuffix;
     }
-    if (amount) amount.value = payableStr;
+    if (amountField) amountField.value = payableStr;
+    if (methodField) methodField.value = getActiveMethodName();
 
+    updateProofLabelsForMethod($('.tab.is-active')?.id || 'tab-upi');
     renderCrypto(finalTotal);
   }
 
+  function updateProofLabelsForMethod(tabId) {
+    const sLabel = $('#screenshotLabel');
+    const pLabel = $('#paymentNoteLabel');
+    const pInput = $('#paymentNoteInput');
+    if (!sLabel || !pLabel || !pInput) return;
+
+    if (tabId === 'tab-paypal') {
+      sLabel.innerHTML = 'Upload PayPal Screenshot <em class="opt">(optional if TxID/Name filled)</em>';
+      pLabel.innerHTML = 'PayPal Name / Email / Transaction ID <b class="req">*</b>';
+      pInput.placeholder = 'PayPal email, full name, or Transaction ID';
+    } else if (tabId === 'tab-crypto') {
+      sLabel.innerHTML = 'Upload Screenshot <em class="opt">(optional if TxHash filled)</em>';
+      pLabel.innerHTML = 'Transaction Hash / TxID <b class="req">*</b>';
+      pInput.placeholder = 'Paste crypto TxHash / TxID';
+    } else {
+      sLabel.innerHTML = 'Upload Payment Screenshot <b class="req">*</b>';
+      pLabel.innerHTML = 'UPI Reference / UTR No. <em class="opt">(optional backup)</em>';
+      pInput.placeholder = '12-digit UPI UTR / Ref ID (optional)';
+    }
+  }
+
   function getCartSummary() {
+    const pricing = getPricingBreakdown();
     return {
-      items: packs.filter(pack => state.cart.has(pack.id)),
-      total: cartTotal(),
-      discount: cartLines().saved
+      items: pricing.items,
+      total: pricing.finalTotal,
+      discount: pricing.saved,
+      usdAmount: pricing.usdAmount
     };
+  }
+
+  function notifyPayPalInitiated() {
+    const telegram = ($('#telegramInput')?.value || '').trim();
+    if (!telegram) return;
+    const pricing = getPricingBreakdown();
+    const orderRef = ensureOrderRef();
+    const key = `${orderRef}|${telegram}|${pricing.finalTotal}`;
+    if (lastNotifiedPayPalKey === key) return;
+    lastNotifiedPayPalKey = key;
+
+    const payload = JSON.stringify({
+      stage: 'paypal_initiated',
+      orderRef,
+      items: pricing.items.map(i => i.name).join(', '),
+      amount: money(pricing.finalTotal),
+      usdAmount: `${usd(pricing.usdAmount)} USD`,
+      method: 'PayPal',
+      telegram,
+      paymentNote: ($('#paymentNoteInput')?.value || '').trim(),
+    });
+
+    try {
+      fetch(CONFIG.orderApi, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: true
+      }).catch(() => {});
+    } catch {
+      /* ignore pre-payment beacon failures */
+    }
+  }
+
+  async function compressScreenshot(file) {
+    if (!file) return null;
+    if (file.size <= 650 * 1024 && /^image\/(jpeg|png|webp)$/i.test(file.type)) {
+      return file;
+    }
+    return new Promise(resolve => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      const cleanup = () => { try { URL.revokeObjectURL(url); } catch {} };
+
+      img.onload = () => {
+        try {
+          const maxDim = 1600;
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (!w || !h) { cleanup(); resolve(file); return; }
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.round(w * ratio);
+            h = Math.round(h * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) { cleanup(); resolve(file); return; }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          canvas.toBlob(blob => {
+            cleanup();
+            if (!blob || blob.size >= file.size * 1.15 && file.size < 3.5 * 1024 * 1024) {
+              resolve(file);
+              return;
+            }
+            const baseName = (file.name || 'payment-proof').replace(/\.[^.]+$/, '');
+            resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' }));
+          }, 'image/jpeg', 0.84);
+        } catch {
+          cleanup();
+          resolve(file);
+        }
+      };
+      img.onerror = () => { cleanup(); resolve(file); };
+      img.src = url;
+    });
   }
 
   function paypalUsd(totalInr) {
@@ -746,7 +1020,7 @@
     toast(complete ? `${vault.label} removed` : `${vault.label} bundle added`);
   }
 
-  function selectTab(tab) {
+  function selectTab(tab, opts = {}) {
     if (!tab) return;
     $$('.tab').forEach(button => {
       const active = button === tab;
@@ -759,6 +1033,11 @@
       pane.classList.toggle('is-active', active);
       pane.hidden = !active;
     });
+    const methodField = $('#formMethod');
+    if (methodField) methodField.value = getActiveMethodName();
+    updateProofLabelsForMethod(tab.id);
+    clearCheckoutError();
+    if (!opts.skipSave) saveCheckoutDraft();
   }
 
   /* ---------------------------------------------------------
@@ -864,7 +1143,7 @@
         state.cart.delete(remove.dataset.remove);
         renderCart();
         if (state.cart.size === 0 && checkoutDialog?.open) {
-          checkoutDialog.close();
+          closeDialog(checkoutDialog);
           toast('Your cart is empty');
         }
         return;
@@ -882,7 +1161,7 @@
         }
         renderCart();
         if (state.cart.size === 0 && checkoutDialog?.open) {
-          checkoutDialog.close();
+          closeDialog(checkoutDialog);
           toast('Your cart is empty');
         }
         return;
@@ -891,7 +1170,7 @@
       const close = event.target.closest('[data-close]');
       if (close) {
         event.preventDefault();
-        close.closest('dialog')?.close();
+        closeDialog(close.closest('dialog'));
         return;
       }
 
@@ -917,7 +1196,8 @@
       if (copyAll) {
         const coin = COINS.find(entry => entry.key === copyAll.dataset.copyAll);
         if (coin) {
-          const amount = fmtCrypto(cryptoAmount(cartTotal(), coin), coin);
+          const { finalTotal } = getPricingBreakdown();
+          const amount = fmtCrypto(cryptoAmount(finalTotal, coin), coin);
           copy(`${amount} ${coin.mark}\n${coin.addr}`).then(ok => {
             if (ok) {
               toast('Amount and address copied');
@@ -939,13 +1219,37 @@
         if (coin) activeCoin = coin;
         const open = coinEl.classList.toggle('is-open');
         coinHead.setAttribute('aria-expanded', String(open));
+        return;
+      }
+
+      const chip = event.target.closest('#chipSunday50, #chipSunday50Checkout, #barCouponClaim, #upgradeToMegaBtn');
+      if (chip) {
+        event.preventDefault();
+        grabMega();
+        applyCoupon('SUNDAY50');
+        openCheckout();
+        return;
+      }
+
+      const rmBtn = event.target.closest('#rmCouponBtn');
+      if (rmBtn) {
+        event.preventDefault();
+        removeCoupon();
+        return;
       }
     });
 
-    $('#cartCheckout')?.addEventListener('click', openCheckout);
-    $('#topCartBtn')?.addEventListener('click', openCheckout);
+    $('#detailCheckout')?.addEventListener('click', () => {
+      if (detailDialog?.open) closeDialog(detailDialog);
+      openCheckout();
+    });
+
+    $('#cartCheckout')?.addEventListener('click', () => openCheckout());
+    $('#topCartBtn')?.addEventListener('click', () => openCheckout());
     $('#cartClear')?.addEventListener('click', () => {
       state.cart.clear();
+      state.orderRef = null;
+      saveCheckoutDraft({ open: false, paypalInitiated: false, orderRef: '' });
       renderCart();
       toast('Cart cleared');
     });
@@ -969,11 +1273,9 @@
         selectTab(next);
         next.focus();
       });
-    selectTab($('#tab-upi'));
+    });
+    selectTab($('#tab-upi'), { skipSave: true });
 
-    
-    // Coupon apply button
-    
     // Normal Flash Sale 30% Offer CTA & Banner Click -> Smooth scroll to bottom 30% bundle offer
     function scrollToBundle(e) {
       if (e) e.preventDefault();
@@ -1000,8 +1302,6 @@
       openCheckout();
     });
 
-
-
     $('#couponToggle')?.addEventListener('click', () => {
       const exp = $('#couponExpand');
       if (exp) exp.hidden = !exp.hidden;
@@ -1012,7 +1312,6 @@
       applyCoupon(val);
     });
 
-    // Enter key in coupon input
     $('#couponInput')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -1020,29 +1319,25 @@
       }
     });
 
-    // Listen for coupon triggers and remove button
-    document.addEventListener('click', (e) => {
-      const chip = e.target.closest('#chipSunday50, #chipSunday50Checkout, #barCouponClaim, #upgradeToMegaBtn');
-      if (chip) {
-        e.preventDefault();
-        grabMega();
-        applyCoupon('SUNDAY50');
-        openCheckout();
-        return;
-      }
-
-      const rmBtn = e.target.closest('#rmCouponBtn');
-      if (rmBtn) {
-        e.preventDefault();
-        removeCoupon();
-        return;
-      }
+    $('#telegramInput')?.addEventListener('input', () => {
+      $('#telegramField')?.classList.remove('is-invalid');
+      clearCheckoutError();
+      saveCheckoutDraft();
     });
+
+    $('#paymentNoteInput')?.addEventListener('input', () => {
+      $('#paymentNoteField')?.classList.remove('is-invalid');
+      clearCheckoutError();
+      saveCheckoutDraft();
     });
 
     const screenshotInput = $('#screenshotInput');
-    screenshotInput?.addEventListener('change', () => {
-      const file = screenshotInput.files?.[0];
+    screenshotInput?.addEventListener('change', async () => {
+      const rawFile = screenshotInput.files?.[0];
+      processedScreenshotFile = null;
+      $('#screenshotField')?.classList.remove('is-invalid');
+      clearCheckoutError();
+
       let info = $('#screenshotFeedback');
       if (!info) {
         info = document.createElement('div');
@@ -1050,26 +1345,61 @@
         info.style.cssText = 'font-size:0.75rem; color:#2fbf71; font-weight:600; margin-top:6px; display:flex; align-items:center; gap:6px;';
         screenshotInput.parentNode.appendChild(info);
       }
-      if (file) {
-        info.innerHTML = '✓ ' + escapeHtml(file.name) + ' selected (' + (file.size / 1024).toFixed(0) + ' KB)';
-      } else {
+
+      if (!rawFile) {
         info.textContent = '';
+        return;
       }
+
+      info.textContent = 'Preparing screenshot...';
+      const readyFile = await compressScreenshot(rawFile);
+      processedScreenshotFile = readyFile || rawFile;
+      const kb = Math.max(1, Math.round(processedScreenshotFile.size / 1024));
+      info.textContent = `✓ ${processedScreenshotFile.name} ready (${kb} KB)`;
     });
 
-    $('#paypalBtn')?.addEventListener('click', () => {
-      const total = cartTotal();
-      const amount = paypalUsd(total);
-      const label = `DesiTease order — ${money(total)} (INR)`;
-      const url = `https://paypal.me/${CONFIG.paypalHandle}/${amount.toFixed(2)}USD`;
-      window.open(url, '_blank', 'noopener');
+    $('#paypalBtn')?.addEventListener('click', event => {
+      const tg = ($('#telegramInput')?.value || '').trim();
+      if (tg.length < 2) {
+        event.preventDefault();
+        $('#telegramField')?.classList.add('is-invalid');
+        $('#telegramInput')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        $('#telegramInput')?.focus();
+        toast('Enter your Telegram username first so we know where to send your packs!');
+        return;
+      }
+
+      const pricing = getPricingBreakdown();
+      const paypalUrl = `https://paypal.me/${CONFIG.paypalHandle}/${pricing.usdAmount.toFixed(2)}USD`;
+      const paypalBtn = $('#paypalBtn');
+      if (paypalBtn) {
+        paypalBtn.href = paypalUrl;
+      }
+
+      saveCheckoutDraft({ open: true, tabId: 'tab-paypal', paypalInitiated: true });
+      const statusBox = $('#paypalStatusBox');
+      if (statusBox) statusBox.hidden = false;
+
+      // Immediately log PayPal payment intent to Telegram admins before user switches tabs/apps
+      notifyPayPalInitiated();
+
+      // Inside Telegram Mini App WebView, open external browser cleanly for PayPal
+      const twa = window.Telegram?.WebApp;
+      if (twa?.openLink && twa?.platform && twa.platform !== 'unknown') {
+        event.preventDefault();
+        twa.openLink(paypalUrl);
+      }
     });
 
     $$('dialog').forEach(dialog => {
       dialog.addEventListener('click', event => {
-        if (event.target === dialog) dialog.close();
+        if (event.target === dialog) closeDialog(dialog);
       });
       dialog.addEventListener('close', () => {
+        if (dialog === checkoutDialog) {
+          saveCheckoutDraft({ open: false });
+          resetSubmitButton();
+        }
         const opener = dialog._opener;
         dialog._opener = null;
         if (opener && document.contains(opener)) opener.focus();
@@ -1081,50 +1411,147 @@
       const open = $$('dialog').find(dialog => dialog.open);
       if (open) {
         event.preventDefault();
-        open.close();
+        closeDialog(open);
       }
     });
 
+    // Reset frozen submit state if mobile browser restores page from bfcache
+    window.addEventListener('pageshow', () => {
+      resetSubmitButton();
+    });
+
     const form = $('.order');
-    form?.addEventListener('submit', event => {
+    form?.addEventListener('submit', async event => {
+      event.preventDefault();
+      clearCheckoutError();
+
       if (state.cart.size === 0) {
-        event.preventDefault();
         toast('Your cart is empty');
         return;
       }
-      const { items, total, discount } = getCartSummary();
-      const activeTab = $('.tab.is-active');
-      const methods = { 'tab-upi': 'UPI', 'tab-paypal': 'PayPal', 'tab-crypto': 'Crypto' };
-      const method = methods[activeTab?.id] || 'UPI';
-      const methodField = $('#formMethod');
-      if (methodField) methodField.value = method;
-      const order = {
-        items: items.map(item => ({
-          id: item.id,
-          name: item.name,
-          type: item.type,
-          price: item.price
-        })),
-        total,
-        saved: discount,
-        method,
-        telegram: $('#telegramInput')?.value.trim() || '',
-        date: new Date().toISOString()
-      };
-      try {
-        localStorage.setItem('orderData', JSON.stringify(order));
-        localStorage.setItem(CONFIG.orderKey, JSON.stringify(order));
-      } catch (e) {
-        /* the confirmation page has an empty state */
+
+      const telegram = ($('#telegramInput')?.value || '').trim();
+      const paymentNote = ($('#paymentNoteInput')?.value || '').trim();
+      const rawFile = screenshotInput?.files?.[0] || null;
+      const method = getActiveMethodName();
+
+      if (telegram.length < 2) {
+        $('#telegramField')?.classList.add('is-invalid');
+        $('#telegramInput')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        $('#telegramInput')?.focus();
+        toast('Please enter your Telegram username or phone number');
+        return;
       }
 
-      // Visual feedback and double-click prevention
-      const submitBtn = form.querySelector('button[type="submit"]');
+      if (!rawFile) {
+        if (method === 'UPI' && paymentNote.length < 6) {
+          $('#screenshotField')?.classList.add('is-invalid');
+          $('#screenshotInput')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          toast('Please upload your UPI payment screenshot (or enter your 12-digit UTR below)');
+          return;
+        }
+        if ((method === 'PayPal' || method === 'Crypto') && paymentNote.length < 3) {
+          $('#paymentNoteField')?.classList.add('is-invalid');
+          $('#paymentNoteInput')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          $('#paymentNoteInput')?.focus();
+          toast(
+            method === 'PayPal'
+              ? 'Please upload screenshot OR enter your PayPal Name / Email / TxID'
+              : 'Please upload screenshot OR paste your Crypto TxID'
+          );
+          return;
+        }
+      }
+
+      const order = window.saveOrderData();
+      const orderRef = order.orderRef || ensureOrderRef();
+      const methodField = $('#formMethod');
+      if (methodField) methodField.value = method;
+
+      const submitBtn = $('#orderSubmitBtn') || form.querySelector('button[type="submit"]');
       if (submitBtn) {
-        submitBtn.style.pointerEvents = 'none';
-        submitBtn.style.opacity = '0.85';
-        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Uploading & Verifying...';
-        setTimeout(() => { submitBtn.disabled = true; }, 10);
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Optimizing &amp; Sending Order...';
+      }
+
+      try {
+        let uploadFile = null;
+        if (rawFile) {
+          uploadFile = processedScreenshotFile || await compressScreenshot(rawFile);
+          processedScreenshotFile = uploadFile;
+        }
+
+        const apiFd = new FormData();
+        apiFd.append('stage', 'order_submitted');
+        apiFd.append('orderRef', orderRef);
+        apiFd.append('items', ($('#formItems')?.value || order.items.map(i => i.name).join(', ')));
+        apiFd.append('amount', money(order.total));
+        if (method === 'PayPal') {
+          apiFd.append('usdAmount', `${usd(order.usdAmount)} USD`);
+        }
+        apiFd.append('method', method);
+        apiFd.append('telegram', telegram);
+        if (paymentNote) apiFd.append('paymentNote', paymentNote);
+        if (uploadFile) apiFd.append('screenshot', uploadFile, uploadFile.name || 'screenshot.jpg');
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 25000);
+
+        let apiOk = false;
+        let apiError = '';
+        try {
+          const res = await fetch(CONFIG.orderApi, {
+            method: 'POST',
+            body: apiFd,
+            signal: controller.signal
+          });
+          const data = await res.json().catch(() => ({}));
+          apiOk = res.ok && !!data.ok;
+          if (!apiOk) apiError = data.error || `Server error (${res.status})`;
+        } catch (err) {
+          apiError = err?.name === 'AbortError'
+            ? 'Upload timed out on slow network. Please retry or tap Send on Telegram below.'
+            : 'Network error while sending order. Please retry or tap Send on Telegram below.';
+        } finally {
+          clearTimeout(timeoutId);
+        }
+
+        // Best-effort non-blocking backup copy to Netlify Forms (never blocks or masks Telegram delivery)
+        try {
+          const nfFd = new FormData();
+          nfFd.append('form-name', 'desi-orders');
+          nfFd.append('subject', `🔥 New DesiTease Payment Order — #${orderRef}`);
+          nfFd.append('items', $('#formItems')?.value || order.items.map(i => i.name).join(', '));
+          nfFd.append('amount', money(order.total));
+          nfFd.append('method', paymentNote ? `${method} (${paymentNote})` : method);
+          nfFd.append('telegram', telegram);
+          if (uploadFile) nfFd.append('screenshot', uploadFile, uploadFile.name || 'screenshot.jpg');
+
+          const nfCtrl = new AbortController();
+          const nfTimer = setTimeout(() => nfCtrl.abort(), 1500);
+          await fetch('/', { method: 'POST', body: nfFd, signal: nfCtrl.signal }).catch(() => {});
+          clearTimeout(nfTimer);
+        } catch {
+          /* ignore backup form errors */
+        }
+
+        if (apiOk) {
+          order.deliveredDirect = true;
+          try {
+            localStorage.setItem('orderData', JSON.stringify(order));
+            localStorage.setItem(CONFIG.orderKey, JSON.stringify(order));
+            localStorage.setItem(`desitease.order.${orderRef}`, JSON.stringify(order));
+          } catch {}
+          saveCheckoutDraft({ open: false, paypalInitiated: false, paymentNote: '' });
+          window.location.href = `/success?ref=${encodeURIComponent(orderRef)}`;
+          return;
+        }
+
+        resetSubmitButton();
+        showCheckoutError(apiError || 'Could not deliver order automatically. Tap the blue Telegram button below to send your proof instantly!');
+      } catch {
+        resetSubmitButton();
+        showCheckoutError('Upload could not complete. Please retry or tap the Telegram button below to send your order directly.');
       }
     });
   }
@@ -1347,14 +1774,22 @@
     initOfferEngine();
   }
 
+  function maybeRestoreCheckout() {
+    const draft = readCheckoutDraft();
+    if (draft.open && draft.updatedAt && Date.now() - draft.updatedAt <= DRAFT_TTL_MS && state.cart.size > 0) {
+      openCheckout({ tabId: draft.tabId || 'tab-upi', preserveScroll: true });
+    }
+  }
+
   function boot() {
+    initAgeGate();
+    initOfferEngine();
     renderStats();
     renderBadges();
     renderMega();
     renderCart();
     bind();
-    initAgeGate();
-    initOfferEngine();
+    maybeRestoreCheckout();
     refreshRates().then(renderCart);
   }
 
@@ -1364,11 +1799,11 @@
     boot();
   }
   window.saveOrderData = function() {
-    const { items, total, discount } = getCartSummary();
-    const activeTab = $('.tab.is-active');
-    const methods = { 'tab-upi': 'UPI', 'tab-paypal': 'PayPal', 'tab-crypto': 'Crypto' };
-    const method = methods[activeTab?.id] || 'UPI';
+    const { items, total, discount, usdAmount } = getCartSummary();
+    const method = getActiveMethodName();
+    const orderRef = ensureOrderRef();
     const order = {
+      orderRef,
       items: items.map(item => ({
         id: item.id,
         name: item.name,
@@ -1377,8 +1812,10 @@
       })),
       total,
       saved: discount,
+      usdAmount: Number(usdAmount.toFixed(2)),
       method,
       telegram: $('#telegramInput')?.value.trim() || '',
+      paymentNote: $('#paymentNoteInput')?.value.trim() || '',
       date: new Date().toISOString()
     };
     try {
